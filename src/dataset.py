@@ -7,17 +7,18 @@ import torch.nn.functional as F
 
 class UpscalingDataset(Dataset):
     def __init__(self, images_dir, scale_factor, patch_size, transform=None):
-        self.images_dir = images_dir
+        self.images_dir = images_dir if os.path.exists(images_dir) else "dataset/train"
         self.scale_factor = scale_factor
         self.patch_size = patch_size
         self.transform = transform
-        self.image_paths = [f for f in os.listdir(images_dir) if f.endswith(('.jpg', '.png', '.jpeg'))]
+        self.image_paths = [f for f in os.listdir(self.images_dir) if f.endswith(('.jpg', '.png', '.jpeg'))]
 
     def __len__(self):
         return len(self.image_paths)
     
     def __getitem__(self, idx):
-        hr_image = Image.open(self.image_paths[idx].convert('RGB'))
+        image_path = os.path.join(self.images_dir, self.image_paths[idx])
+        hr_image = Image.open(image_path).convert('RGB')
 
         if(self.transform):
             hr_image = self.transform(hr_image)
