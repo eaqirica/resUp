@@ -12,33 +12,36 @@ class CNN(nn.Module):
         super(CNN, self).__init__()
         self.scale_factor = scale_factor
 
-        self.conv_layers = nn.Sequential(
+        self.feature_extractor = nn.Sequential(
             nn.Conv2d(3, 64, 3, padding=1),
             nn.ReLU(inplace=True),
-
-            nn.Conv2d(64, 64, 3, padding=1),
+            nn.Conv2d(64, 128, 3, padding=1),
             nn.ReLU(inplace=True),
-
-            nn.Conv2d(64, 64, 3, padding=1),
+            nn.Conv2d(128, 256, 3, padding=1),
             nn.ReLU(inplace=True),
-
-            nn.Conv2d(64, 64, 3, padding=1),
-            nn.ReLU(inplace=True),
-
-            nn.Conv2d(64, 3, 3, padding=1),
         )
 
+        self.upscale_improve = nn.Sequential(
+            nn.Conv2d(256, 128, 3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, 3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 3, 3, padding=1),
+            nn.Tanh()
+        )
+        
+
     def forward(self, x):
-            # batch_size, channels, height, width = x.shape
-
-            x_upscaled = F.interpolate(x, 
-                                 scale_factor=self.scale_factor, 
-                                 mode='bicubic', 
-                                 align_corners=False)
-
-            x_improved = self.conv_layers(x_upscaled)
-
-            return torch.tanh(x_improved)
+        features = self.feature_extractor(x)
+        
+        upscaled = F.interpolate(features, 
+                               scale_factor=self.scale_factor, 
+                               mode='bicubic', 
+                               align_corners=False)
+        
+        improved = self.upscale_improve(upscaled)
+        
+        return improved
 
 def train_model():
     scale_factor = 2
