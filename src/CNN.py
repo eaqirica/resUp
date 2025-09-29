@@ -11,43 +11,41 @@ class CNN(nn.Module):
     def __init__(self, scale_factor):
         super(CNN, self).__init__()
         self.scale_factor = scale_factor
+        self.num_channels = 3
 
-        self.feature_extractor = nn.Sequential(
-            nn.Conv2d(3, 64, 3, padding=1),
+        self.feature_extraction = nn.Sequential(
+            nn.Conv2d(self.num_channels, 64, 5, padding=2),
             nn.ReLU(inplace=True),
-            nn.Conv2d(64, 128, 3, padding=1),
+            nn.Conv2d(64, 64, 3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(128, 256, 3, padding=1),
+            nn.Conv2d(64, 64, 3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, 3, padding=1),
             nn.ReLU(inplace=True),
         )
 
-        self.upscale_improve = nn.Sequential(
-            nn.Conv2d(256, 128, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(128, 64, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 3, 3, padding=1),
-            nn.Tanh()
-        )
+        subpixel_channels = 64 * (self.scale_factor ** 2)
+        self.subpixel_conv = nn.Conv2d(64, subpixel_channels, 3, padding=1)
+        
+        self.reconstruction = nn.Conv2d(64, self.num_channels, 3, padding=1)
         
 
     def forward(self, x):
-        features = self.feature_extractor(x)
+        x = self.feature_extraction(x)
         
-        upscaled = F.interpolate(features, 
-                               scale_factor=self.scale_factor, 
-                               mode='bicubic', 
-                               align_corners=False)
+        x = self.subpixel_conv(x)
         
-        improved = self.upscale_improve(upscaled)
+        x = F.pixel_shuffle(x, self.scale_factor)
         
-        return improved
+        x = self.reconstruction(x)
+        
+        return torch.tanh(x)
 
 def train_model():
     scale_factor = 2
     batch_size = 8
     learning_rate = 1e-4
-    num_epochs = 30
+    num_epochs = 15
     patch_size = 96
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
