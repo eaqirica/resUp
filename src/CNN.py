@@ -7,45 +7,80 @@ from dataset import UpscalingDataset
 from PIL import Image
 import torchvision.transforms as transforms
 
+class ResidualBlock(nn.Module):
+    def __init__(self, channels):
+        super(ResidualBlock, self).__init__()
+        self.conv1 = nn.Conv2d(channels, channels, 3, padding=1)
+        self.bn1 = nn.BatchNorm2d(channels)
+        self.conv2 = nn.Conv2d(channels, channels, 3, padding=1)
+        self.bn2 = nn.BatchNorm2d(channels)
+        self.relu = nn.ReLU(inplace=True)
+        
+    def forward(self, x):
+        residual = x
+        out = self.relu(self.bn1(self.conv1(x)))
+        out = self.bn2(self.conv2(out))
+        out += residual  # Skip connection
+        out = self.relu(out)
+        return out
+
 class CNN(nn.Module):
-    def __init__(self, scale_factor):
+    def __init__(self, scale_factor, num_residual_blocks=20):
         super(CNN, self).__init__()
         self.scale_factor = scale_factor
         self.num_channels = 3
+        self.num_residual_blocks = num_residual_blocks
 
-        self.feature_extraction = nn.Sequential(
-            nn.Conv2d(self.num_channels, 64, 5, padding=2),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 64, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 64, 3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(64, 64, 3, padding=1),
-            nn.ReLU(inplace=True),
+        # Initial feature extraction
+        self.initial_conv = nn.Sequential(
+            nn.Conv2d(self.num_channels, 64, 9, padding=4),
+            nn.ReLU(inplace=True)
         )
 
+        # Residual blocks
+        self.residual_blocks = nn.Sequential(
+            *[ResidualBlock(64) for _ in range(num_residual_blocks)]
+        )
+
+        # Post-residual convolution
+        self.post_residual_conv = nn.Sequential(
+            nn.Conv2d(64, 64, 3, padding=1),
+            nn.BatchNorm2d(64)
+        )
+
+        # Upsampling layers
         subpixel_channels = 64 * (self.scale_factor ** 2)
         self.subpixel_conv = nn.Conv2d(64, subpixel_channels, 3, padding=1)
         
-        self.reconstruction = nn.Conv2d(64, self.num_channels, 3, padding=1)
+        # Final reconstruction
+        self.reconstruction = nn.Conv2d(64, self.num_channels, 9, padding=4)
         
 
     def forward(self, x):
-        x = self.feature_extraction(x)
+        # Initial feature extraction
+        initial_features = self.initial_conv(x)
         
-        x = self.subpixel_conv(x)
+        # Pass through residual blocks
+        residual_features = self.residual_blocks(initial_features)
         
-        x = F.pixel_shuffle(x, self.scale_factor)
+        # Post-residual processing with skip connection
+        post_residual = self.post_residual_conv(residual_features)
+        features = initial_features + post_residual  # Global skip connection
         
-        x = self.reconstruction(x)
+        # Upsampling using sub-pixel convolution
+        upsampled = self.subpixel_conv(features)
+        upsampled = F.pixel_shuffle(upsampled, self.scale_factor)
         
-        return torch.tanh(x)
+        # Final reconstruction
+        output = self.reconstruction(upsampled)
+        
+        return torch.tanh(output)
 
 def train_model():
     scale_factor = 2
-    batch_size = 8
+    batch_size = 32
     learning_rate = 1e-4
-    num_epochs = 15
+    num_epochs = 30
     patch_size = 96
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -56,7 +91,7 @@ def train_model():
     # scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.5)
     criterion = nn.MSELoss()
 
-    dataset = UpscalingDataset(images_dir='dataset/train/DIV2K_train', scale_factor=scale_factor, patch_size=patch_size)
+    dataset = UpscalingDataset(images_dir='dataset', scale_factor=scale_factor, patch_size=patch_size)
     dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
     model.train()
